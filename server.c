@@ -7,25 +7,11 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <assert.h>
+#include "string_op.h"
 
 #define CRLF "\r\n"
 #define SPACE " "
 
-typedef struct {
-    const char* data;
-    size_t len;
-} string;
-
-bool string_equal(string* l, string* r) {
-    return l->len == r->len && memcmp(l->data, r->data, l->len) == 0;
-}
-
-string string_from_cstr(const char* str) {
-    string s;
-    s.len = strlen(str);
-    s.data = str;
-    return s;
-}
 
 typedef struct {
     string method;
@@ -33,75 +19,31 @@ typedef struct {
     string version;
 } http_req_line;
 
-typedef enum {
+typedef enum  http_result{
     HTTP_RES_OK = 200,
     HTTP_RES_BAD_REQUESTS = 400,
+    HTTP_RES_NOT_FOUND = 404,
     HTTP_RES_INTERNAL_SERVER_ERR = 500,
 } http_result;
 
-typedef struct {
-    const char* start;
-    size_t len;
-} string_view;
-
-typedef struct {
-    string_view* splits;
-    size_t count;
-    size_t capacity;
-} string_splits;
-
-static string_splits split_string(const char* str, size_t len, const char* split_by) {
-    string_splits result;
-    const char* start = str;
-    size_t result_i = 0;
-    size_t split_by_len = strlen(split_by);
-
-    result.capacity = 8;
-    result.splits = (string_view*)calloc(result.capacity, sizeof(string_view)); // fixed: (count, size)
-    result.count = 0;
-    if (!result.splits) {                                                       // added: NULL check
-        perror("calloc()");
-        abort();
-    }
-
-    for (size_t i = 0; i < len; ++i) {
-        if (i + split_by_len <= len && memcmp(&str[i], split_by, split_by_len) == 0) { // fixed: <=
-            result.splits[result_i].start = start;                              // fixed: .start, not .data
-            result.splits[result_i].len = &str[i] - start;
-            result.count += 1;
-            result_i += 1;
-            start = &str[i + split_by_len];
-            i += split_by_len - 1;                                              // fixed: loop's ++i adds the last 1
-
-            if (result.count == result.capacity) {
-                result.capacity *= 2;
-                string_view* temp = (string_view*)realloc(result.splits, sizeof(string_view) * result.capacity);
-                if (temp) {
-                    result.splits = temp;
-                } else {
-                    perror("realloc()");
-                    abort();
-                }
-            }
-        }
-    }
-
-    // added: the piece after the last delimiter (always has room, since we grow right after each append)
-    result.splits[result_i].start = start;
-    result.splits[result_i].len = &str[len] - start;
-    result.count += 1;
-
-    return result;
-}
-
-static void free_splits(string_splits* splits) {
-    if (splits) {
-        free(splits->splits);
-        splits->splits = NULL;
+const char* http_result_to_string(http_result result){
+    switch(result){
+        case HTTP_RES_OK:
+            return "OK";
+        case HTTP_RES_BAD_REQUESTS:
+            return "Bad Request";
+        case HTTP_RES_INTERNAL_SERVER_ERR:
+            return "Internal Server Error";
+        case HTTP_RES_NOT_FOUND:
+        	return "Not Found";
+        default:
+            return "Unknown";
     }
 }
 
-http_req_line http_req_line_init() {
+
+
+http_req_line http_req_line_init(void) {
     http_req_line line;
     memset(&line, 0, sizeof(line));
     return line;
@@ -130,21 +72,43 @@ http_result parse_req_line(const char* buffer, size_t len, http_req_line* req_li
     return HTTP_RES_OK;
 }
 
+string http_resp_generate(char* buffer, size_t buffer_len,http_result result, size_t body_len){
+	 int n = 0;
+	 string response;
+	 response.len = 0;
+	 memset(buffer,0,buffer_len);
+
+	 response.len += sprintf(buffer, "%s %d %s" CRLF,"HTTP/1.0",result, http_result_to_string(result));
+	 response.len +=  sprintf(buffer + response.len, "Content-Length: %zu" CRLF, body_len);
+	 response.len += sprintf(buffer + response.len, "Content-Type: text/html" CRLF);
+	 response.len +=  sprintf(buffer + response.len, CRLF);
+	 response.data = buffer;
+	 return response;
+}
+
+bool http_send_resp(int socket, string header, string body){
+	ssize_t n = send(socket,header.data,header.len,0);
+
+	if(n < 0){
+	perror("send()");
+	return false;
+	}
+	if(n == 0){
+		fprintf(stderr, "send() returned 0\n");
+		return false;
+	}
+	n = send(socket,body.data,body.len,0);
+
+	return true;
+}
+
+
 int handle_client(int client_socket) {
     ssize_t n = 0;
     char buffer[1024];
-    const char* hello = "HTTP/1.0 200 OK\r\n"
-                        "Content-Type: text/plain\r\n"
-                        "Content-Length: 13\r\n"
-                        "Connection: close\r\n"
-                        "\r\n"
-                        "Hello, World!";
-    const char* bye = "HTTP/1.0 200 OK\r\n"
-                      "Content-Type: text/plain\r\n"
-                      "Content-Length: 11\r\n"
-                      "Connection: close\r\n"
-                      "\r\n"
-                      "Bye, World!";
+    string hello_body = string_from_cstr("Hello, World!");
+    string bye_body = string_from_cstr("Bye, World!");
+    string err_404 = string_from_cstr("ERROR 404: Not Found <a href=\"/\">back to home</a>");
 
     while (1) {
         memset(buffer, 0, sizeof(buffer));
@@ -173,6 +137,8 @@ int handle_client(int client_socket) {
 
         http_result result = parse_req_line(lines.splits[0].start, lines.splits[0].len, &req_line);
 
+        free_splits(&lines);
+
         if (result != HTTP_RES_OK) {
             printf("Error: failed to parse req line\n");
             return -1;
@@ -182,17 +148,22 @@ int handle_client(int client_socket) {
         string route_bye = string_from_cstr("/bye");
 
         if (string_equal(&req_line.uri, &route_hello)) {
-            (void)write(client_socket, hello, strlen(hello));
+           if(!http_send_resp(client_socket, http_resp_generate(buffer,sizeof(buffer),HTTP_RES_OK, hello_body.len), hello_body)){
+           return -1;
+           }
         }
-        else if (string_equal(&req_line.uri, &route_bye)) {
-            (void)write(client_socket, bye, strlen(bye));
+       else if (string_equal(&req_line.uri, &route_bye)) {
+            if(!http_send_resp(client_socket, http_resp_generate(buffer, sizeof(buffer), HTTP_RES_OK, bye_body.len), bye_body)){
+            return -1;
+            }
         }
         else {
-            printf("ERROR: Unknown route: \"%.*s\"\n", (int)req_line.uri.len, req_line.uri.data);
-            return -1;
+           printf("ERROR: Unknown route: \"%.*s\"\n", (int)req_line.uri.len, req_line.uri.data);
+           (void)http_send_resp(client_socket, http_resp_generate(buffer, sizeof(buffer), HTTP_RES_NOT_FOUND, err_404.len), err_404);
+           return -1;
         }
 
-        free_splits(&lines);
+
         close(client_socket);
         break;
     }
@@ -200,6 +171,8 @@ int handle_client(int client_socket) {
     printf("\n-----\n");
     return 0;
 }
+
+const int PORT = 6969;
 
 int main(void) {
     // declare
@@ -222,7 +195,7 @@ int main(void) {
 
     (void)setsockopt(tcp_socket, SOL_SOCKET, SO_REUSEADDR, &enabled, sizeof(enabled));
 
-    bind_addr.sin_port = htons(6969);
+    bind_addr.sin_port = htons(PORT);
     bind_addr.sin_family = AF_INET;
     bind_addr.sin_addr.s_addr = INADDR_ANY;
 
@@ -242,7 +215,7 @@ int main(void) {
         goto exit;
     }
 
-    printf("listen succeeded\n");
+    printf("listening on http://localhost:%d/\n",PORT);
 
     while (1) {
         printf("waiting for connection...\n");
