@@ -1,28 +1,29 @@
+#pragma once
+
 #include <stdlib.h>
 #include <string.h>
 #include <stddef.h>
 
-
-
 typedef struct {
     const char* data;
     size_t len;
-} string;
+} string_view;
 
-bool string_equal(string* l, string* r) {
+
+bool string_equal(string_view* l, string_view* r) {
     return l->len == r->len && memcmp(l->data, r->data, l->len) == 0;
 }
 
-string string_from_cstr(const char* str) {
-    string s;
+#define STRING_VIEW_FROM_LITERAL(str) \
+    ((string_view){ .data = (str), .len = sizeof(str) - 1 })
+
+
+string_view string_from_cstr(const char* str) {
+    string_view s;
     s.len = strlen(str);
     s.data = str;
     return s;
 }
-typedef struct {
-    const char* start;
-    size_t len;
-} string_view;
 
 typedef struct {
     string_view* splits;
@@ -32,7 +33,7 @@ typedef struct {
 
 static string_splits split_string(const char* str, size_t len, const char* split_by) {
     string_splits result;
-    const char* start = str;
+    const char* data = str;
     size_t result_i = 0;
     size_t split_by_len = strlen(split_by);
 
@@ -46,11 +47,11 @@ static string_splits split_string(const char* str, size_t len, const char* split
 
     for (size_t i = 0; i < len; ++i) {
         if (i + split_by_len <= len && memcmp(&str[i], split_by, split_by_len) == 0) { // fixed: <=
-            result.splits[result_i].start = start;                              // fixed: .start, not .data
-            result.splits[result_i].len = &str[i] - start;
+            result.splits[result_i].data = data;                              // fixed: .data, not .data
+            result.splits[result_i].len = &str[i] - data;
             result.count += 1;
             result_i += 1;
-            start = &str[i + split_by_len];
+            data = &str[i + split_by_len];
             i += split_by_len - 1;                                              // fixed: loop's ++i adds the last 1
 
             if (result.count == result.capacity) {
@@ -67,8 +68,8 @@ static string_splits split_string(const char* str, size_t len, const char* split
     }
 
     // added: the piece after the last delimiter (always has room, since we grow right after each append)
-    result.splits[result_i].start = start;
-    result.splits[result_i].len = &str[len] - start;
+    result.splits[result_i].data = data;
+    result.splits[result_i].len = &str[len] - data;
     result.count += 1;
 
     return result;
@@ -80,3 +81,4 @@ static void free_splits(string_splits* splits) {
         splits->splits = NULL;
     }
 }
+
