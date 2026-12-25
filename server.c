@@ -14,6 +14,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
+#include <netinet/tcp.h>
 
 #define CRLF "\r\n"
 #define SPACE " "
@@ -319,6 +320,10 @@ int main(void) {
             continue;
         }
         printf("got a connection!\n");
+
+         int one = 1;
+		 setsockopt(client_socket, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+
         pthread_t thread;
 
 
