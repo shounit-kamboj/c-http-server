@@ -12,6 +12,8 @@
 #include <sys/stat.h>
 #include "fs.h"
 #include <fcntl.h>
+#include <pthread.h>
+#include <signal.h>
 
 #define CRLF "\r\n"
 #define SPACE " "
@@ -81,7 +83,7 @@ string_view http_resp_generate(char *buffer, size_t buffer_len, http_result resu
     response.len = 0;
     memset(buffer, 0, buffer_len);
 
-    response.len += sprintf(buffer, "%s %d %s" CRLF, "HTTP/1.0", result, http_result_to_string(result));
+    response.len += sprintf(buffer, "%s %d %s" CRLF, "HTTP/1.1", result, http_result_to_string(result));
     response.len += sprintf(buffer + response.len, "Content-Length: %zu" CRLF, body_len);
     response.len += sprintf(buffer + response.len, "Content-Type: text/html" CRLF);
     response.len += sprintf(buffer + response.len, CRLF);
@@ -175,11 +177,12 @@ cleanup:
     return return_val;
 }
 
-int handle_client(int client_socket) {
+void* handle_client(void* client_socket_ptr) {
+	int client_socket = (int) client_socket_ptr;
     ssize_t n = 0;
     char buffer[1024];
-    string_view hello_body = string_from_cstr("Hello, World!");
-    string_view bye_body = string_from_cstr("Bye, World!");
+    int result = 0;
+
     string_view err_404 = string_from_cstr("ERROR 404: Not Found <a href=\"/\">back to home</a>");
 
     while (1) {
@@ -188,11 +191,12 @@ int handle_client(int client_socket) {
 
         if (n < 0) {
             perror("read(client_socket)");
-            return -1;
+            result = -1;
+            break;
         }
 
         if (n == 0) {
-            printf("connection closed gracefully");
+            printf("connection closed gracefully\n");
             break;
         }
 
@@ -202,7 +206,8 @@ int handle_client(int client_socket) {
 
         if (lines.count < 1) {
             printf("ERROR: empty request\n");
-            return -1;
+            result =  -1;
+            break;
         }
 
         http_req_line req_line = http_req_line_init();
@@ -213,28 +218,38 @@ int handle_client(int client_socket) {
 
         if (result != HTTP_RES_OK) {
             printf("Error: failed to parse req line\n");
-            return -1;
+             result =  -1;
+             break;
         }
 
         string_view route_root = string_from_cstr("/");
 
         if (string_equal(&req_line.uri, &route_root)) {
             if (!http_serve_file(client_socket, string_from_cstr("index.html"))) {
-                return -1;
+        		result = -1;
+				break;
             }
 
         } else {
-            printf("ERROR: Unknown route: \"%.*s\"\n", (int)req_line.uri.len, req_line.uri.data);
-            (void)http_send_resp(client_socket, http_resp_generate(buffer, sizeof(buffer), HTTP_RES_NOT_FOUND, err_404.len), err_404);
-            return -1;
+        	if (!http_serve_file(client_socket, req_line.uri)) {
+        		result = -1;
+              	break;
+
+            }
+
+
         }
 
-        close(client_socket);
-        break;
+
     }
 
+       printf("closing connection result: %d\n", result);
+
+    close(client_socket);
     printf("\n-----\n");
-    return 0;
+
+    pthread_exit((void*)result);
+
 }
 
 const int PORT = 6969;
@@ -247,6 +262,10 @@ int main(void) {
     int ret = 0;
     int client_socket = 0;
     int enabled = true;
+    pthread_t* threads = NULL;
+ 	size_t thread_count = 0;
+ 	size_t thread_cap = 10;
+ 	threads = calloc(thread_cap,sizeof(pthread_t));
 
     const char *web_root = "./www";
 
@@ -289,6 +308,8 @@ int main(void) {
 
     printf("listening on http://localhost:%d/\n", PORT);
 
+
+
     while (1) {
         printf("waiting for connection...\n");
         client_socket = accept(tcp_socket, NULL, NULL);
@@ -297,11 +318,36 @@ int main(void) {
             continue;
         }
         printf("got a connection!\n");
+        pthread_t thread;
 
-        rc = handle_client(client_socket);
+
+        rc = pthread_create(&thread, NULL, handle_client, (void*)client_socket);
+		if(rc != 0){
+        perror("pthread_create");
+        continue;
+        }
+        threads[thread_count++] = thread;
+        if(thread_count + 1 > thread_cap){
+        	thread_cap *= 2;
+	        pthread_t* new_threads = realloc(threads, thread_cap*sizeof(pthread_t));
+
+        	if(!new_threads){
+        		perror("realloc");
+        		goto exit;
+        	}
+        	threads = new_threads;
+        }
+
+
+
+
+
     }
 
 exit:
-    close(tcp_socket);
-    return ret;
+        for(size_t i = 0;  i < thread_count; ++i){
+        	pthread_kill(threads[i],SIGTERM);
+        }
+        close(tcp_socket);
+        return ret;
 }
