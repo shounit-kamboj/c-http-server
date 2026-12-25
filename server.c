@@ -115,9 +115,11 @@ bool http_serve_file(int socket, string_view filename) {
     string_view header;
     bool return_val = true;
 
-    memset(filename_buffer, 0, sizeof(filename_buffer));
+
     memcpy(filename_buffer, WEB_ROOT.data, WEB_ROOT.len);
     memcpy(filename_buffer + WEB_ROOT.len, filename.data, filename.len);
+    filename_buffer[WEB_ROOT.len + filename.len] = 0;
+    printf("filenamebuf: %s",filename_buffer);
 
     fs_metadata file_meta = get_fs_metadata(string_from_cstr(filename_buffer));
     if (!file_meta.exists) {
@@ -247,7 +249,7 @@ void* handle_client(void* client_socket_ptr) {
     close(client_socket);
     printf("\n-----\n");
 
-    pthread_exit((void*)result);
+   return ((void*)result);
 
 }
 

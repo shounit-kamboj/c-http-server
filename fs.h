@@ -19,8 +19,9 @@ fs_metadata get_fs_metadata(string_view filename){
 	if(filename.len + 1 > PATH_MAX){
 	return metadata;
 	}
-	memset(buffer,0,sizeof(buffer));
+// 	memset(buffer,0,sizeof(buffer));
 	memcpy(buffer,filename.data, filename.len);
+	buffer[filename.len] = 0;
 	if(stat(buffer, &st) < 0){
 			return metadata;
 	}
