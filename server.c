@@ -116,6 +116,15 @@ bool http_serve_file(int socket, string_view filename) {
     string_view header;
     bool return_val = true;
 
+        // block any path containing ".." so requests can't leave WEB_ROOT
+    for (size_t i = 0; i + 1 < filename.len; ++i) {
+       if (filename.data[i] == '.' && filename.data[i + 1] == '.') {
+                http_send_resp(socket,
+                               http_resp_generate(buffer, sizeof(buffer), HTTP_RES_NOT_FOUND, err_404.len), err_404);
+                return false;
+       }
+    }
+
 
     memcpy(filename_buffer, WEB_ROOT.data, WEB_ROOT.len);
     memcpy(filename_buffer + WEB_ROOT.len, filename.data, filename.len);
