@@ -78,7 +78,6 @@ http_result parse_req_line(const char *buffer, size_t len, http_req_line *req_li
 }
 
 string_view http_resp_generate(char *buffer, size_t buffer_len, http_result result, size_t body_len) {
-    int n = 0;
     string_view response;
     response.len = 0;
     memset(buffer, 0, buffer_len);
@@ -212,11 +211,11 @@ void* handle_client(void* client_socket_ptr) {
 
         http_req_line req_line = http_req_line_init();
 
-        http_result result = parse_req_line(lines.splits[0].data, lines.splits[0].len, &req_line);
+        http_result result_parse = parse_req_line(lines.splits[0].data, lines.splits[0].len, &req_line);
 
         free_splits(&lines);
 
-        if (result != HTTP_RES_OK) {
+        if (result_parse != HTTP_RES_OK) {
             printf("Error: failed to parse req line\n");
              result =  -1;
              break;
