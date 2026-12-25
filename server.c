@@ -266,6 +266,8 @@ void* handle_client(void* client_socket_ptr) {
 const int PORT = 6969;
 
 int main(void) {
+    signal(SIGPIPE, SIG_IGN);
+
     // declare
     int rc = 0;
     struct sockaddr_in bind_addr;
@@ -273,10 +275,6 @@ int main(void) {
     int ret = 0;
     int client_socket = 0;
     int enabled = true;
-    pthread_t* threads = NULL;
- 	size_t thread_count = 0;
- 	size_t thread_cap = 10;
- 	threads = calloc(thread_cap,sizeof(pthread_t));
 
     const char *web_root = "./www";
 
@@ -339,30 +337,13 @@ int main(void) {
         rc = pthread_create(&thread, NULL, handle_client, (void*)client_socket);
 		if(rc != 0){
         perror("pthread_create");
+        close(client_socket);
         continue;
         }
-        threads[thread_count++] = thread;
-        if(thread_count + 1 > thread_cap){
-        	thread_cap *= 2;
-	        pthread_t* new_threads = realloc(threads, thread_cap*sizeof(pthread_t));
-
-        	if(!new_threads){
-        		perror("realloc");
-        		goto exit;
-        	}
-        	threads = new_threads;
-        }
-
-
-
-
-
+        pthread_detach(thread);
     }
 
 exit:
-        for(size_t i = 0;  i < thread_count; ++i){
-        	pthread_kill(threads[i],SIGTERM);
-        }
         close(tcp_socket);
         return ret;
 }

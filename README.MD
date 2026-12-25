@@ -21,7 +21,7 @@ Then open http://localhost:6969. Start it from the project folder, because it lo
 
 ## Features
 
-- **One thread per connection:** the main thread accepts connections and hands each one to a new pthread.
+- **One thread per connection:** the main thread accepts connections and hands each one to a new pthread. Threads are detached, so their memory is freed as soon as the client leaves.
 - **Keep-alive:** a client can send several requests over one connection. `TCP_NODELAY` is on, so each response goes out right away.
 - **Streaming:** files are sent in 4 KB chunks, so a large file is never loaded into memory in full. If `send()` only accepts part of a chunk, the server sends the rest.
 - **404 page:** missing files get a `404 Not Found` response.
@@ -64,6 +64,7 @@ Built with `gcc -O3` on a 2-core Linux machine, with the client on the same mach
 | 1,000 connections open at once, each requesting a page | All 1,000 got a `200`, in 5 out of 5 runs |
 | Page request with 200 idle connections open | Served in about 30 ms |
 | Repeat requests on one connection | 0.04 ms each (44 ms before `TCP_NODELAY`) |
+| 280,000 connections in a row | No failures (it stopped at about 32,700 before threads were detached) |
 | 900 clients that disconnect mid-download | Server keeps running |
 | Paths such as `/../Makefile` | `404` |
 | 10.9 MB image download | Identical to the original file |
@@ -89,7 +90,6 @@ Threads stop clients from blocking each other, but they don't make short request
 
 ## Known limitations
 
-- **Thread cleanup:** finished threads aren't detached or joined, so a long-running server eventually can't create new ones.
 - **Content type:** every response is labelled `text/html`, including images.
 - **HTTP support:** the method and request headers are ignored, query strings aren't supported, and malformed requests are dropped without a `400` response.
 - **Request size:** each request is assumed to arrive in a single read of up to 1,023 bytes.
